@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>薄膜干涉参数与光程差仿真</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Base styles & UI components */
+        :root {
+            --primary: #4f46e5;
+            --primary-hover: #4338ca;
+            --surface: #ffffff;
+            --background: #f3f4f6;
+            --text: #1f2937;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--background);
+            color: var(--text);
+            touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+            margin: 10px 0;
+        }
+        input[type=range]:focus {
+            outline: none;
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            background: #e5e7eb;
+            border-radius: 3px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            height: 24px;
+            width: 24px;
+            border-radius: 50%;
+            background: var(--primary);
+            cursor: pointer;
+            -webkit-appearance: none;
+            margin-top: -9px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            transition: transform 0.1s;
+        }
+        input[type=range]::-webkit-slider-thumb:active {
+            transform: scale(1.1);
+        }
+        
+        /* Custom Scrollbar for Controls */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1; 
+            border-radius: 3px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8; 
+        }
+
+        /* Overlay Panels */
+        .info-panel {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(4px);
+            border: 1px solid rgba(229, 231, 235, 0.5);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+        }
+
+        /* Data display values */
+        .data-value {
+            font-family: 'Courier New', Courier, monospace;
+            font-weight: 600;
+        }
+
+        /* Essential Animations defined by prompt */
+        @keyframes pulse-highlight { 
+            0%, 100% { outline-color: rgba(139, 92, 246, 0.8); } 
+            50% { outline-color: rgba(139, 92, 246, 0.4); } 
+        } 
+        @keyframes fadeIn { 
+            from { opacity: 0; transform: translateY(10px); } 
+            to { opacity: 1; transform: translateY(0); } 
+        }
+    </style>
+
+    <!-- REQUIRED WIDGET CONFIGURATION -->
+    <script type="application/json" id="widget-config">
+    {
+      "type": "simulation",
+      "concept": "thin_film_interference",
+      "description": "薄膜干涉仿真：探究膜厚度、波长、折射率对光程差及干涉条纹的影响。",
+      "variables": [
+        { "name": "d", "label": "膜厚度 (d)", "min": 0, "max": 1000, "default": 250, "step": 1, "unit": "nm" },
+        { "name": "lambda", "label": "入射波长 (λ)", "min": 380, "max": 750, "default": 550, "step": 1, "unit": "nm" },
+        { "name": "n1", "label": "介质1折射率 (n₁)", "min": 1.0, "max": 2.5, "default": 1.0, "step": 0.01, "unit": "" },
+        { "name": "n2", "label": "薄膜折射率 (n₂)", "min": 1.0, "max": 2.5, "default": 1.5, "step": 0.01, "unit": "" },
+        { "name": "n3", "label": "介质3折射率 (n₃)", "min": 1.0, "max": 2.5, "default": 1.0, "step": 0.01, "unit": "" },
+        { "name": "theta", "label": "入射角 (θ)", "min": 0, "max": 80, "default": 30, "step": 1, "unit": "°" }
+      ],
+      "presets": [
+        { "name": "增透膜 (MgF₂ 在玻璃上)", "variables": { "n1": 1.0, "n2": 1.38, "n3": 1.52, "lambda": 550, "d": 100, "theta": 0 } },
+        { "name": "肥皂泡 (空气-水-空气)", "variables": { "n1": 1.0, "n2": 1.33, "n3": 1.0, "lambda": 550, "d": 400, "theta": 30 } },
+        { "name": "高反膜 (空气-高反层-玻璃)", "variables": { "n1": 1.0, "n2": 2.4, "n3": 1.52, "lambda": 632, "d": 66, "theta": 0 } }
+      ]
+    }
+    </script>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+    const katexOptions = {
+        delimiters: [
+            {left: '\\[', right: '\\]', display: true},
+            {left: '\\(', right: '\\)', display: false},
+            {left: '$$', right: '$$', display: true},
+            {left: '$', right: '$', display: false}
+        ],
+        throwOnError: false,
+        strict: false,
+        trust: true
+    };
+
+    let renderTimeout;
+    function safeRender() {
+        if (renderTimeout) clearTimeout(renderTimeout);
+        renderTimeout = setTimeout(() => {
+            renderMathInElement(document.body, katexOptions);
+        }, 100);
+    }
+
+    renderMathInElement(document.body, katexOptions);
+
+    const observer = new MutationObserver((mutations) => {
+        let shouldRender = false;
+        mutations.forEach((mutation) => {
+            if (mutation.target &&
+                mutation.target.className &&
+                typeof mutation.target.className === 'string' &&
+                mutation.target.className.includes('katex')) {
+                return;
+            }
+            shouldRender = true;
+        });
+
+        if (shouldRender) {
+            safeRender();
+        }
+    });
+
+    observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true
+    });
+
+    setInterval(() => {
+        const text = document.body.innerText;
+        if (text.includes('\\(') || text.includes('$$')) {
+            safeRender();
+        }
+    }, 2000);
+});
+</script>
+</head>
+<body class="flex flex-col md:flex-row h-screen overflow-hidden">
+
+    <!-- CANVAS AREA: Left on Desktop, Top on Mobile -->
+    <div class="flex-1 relative min-h-[45vh] md:min-h-screen bg-[#111827] flex flex-col items-center justify-center p-2 md:p-4 touch-none" id="canvas-container">
+        <!-- Canvas -->
+        <canvas id="sim-canvas" class="w-full h-full rounded-lg shadow-inner"></canvas>
+        
+        <!-- Top Overlay: Interference Result -->
+        <div id="result-display" class="absolute top-4 right-4 md:top-6 md:right-6 info-panel p-3 rounded-xl flex flex-col items-center min-w-[120px]">
+            <span class="text-xs text-gray-500 font-bold mb-1">干涉结果 (反射光)</span>
+            <div id="interference-color" class="w-16 h-16 rounded-full border-4 border-gray-200 shadow-inner mb-2" style="background-color: rgb(0,0,0)"></div>
+            <div class="text-sm font-semibold text-gray-800">相对强度: <span id="intensity-val" class="data-value text-indigo-600">0.00</span></div>
+        </div>
+
+        <!-- Left Overlay: Physics Data -->
+        <div id="data-display" class="absolute top-4 left-4 md:top-6 md:left-6 info-panel p-3 md:p-4 rounded-xl max-w-[200px] md:max-w-[250px]">
+            <h3 class="text-sm font-bold text-gray-700 border-b pb-2 mb-2">物理参数实时计算</h3>
+            <div class="space-y-2 text-xs md:text-sm">
+                <div class="flex justify-between">
+                    <span class="text-gray-600">折射角 (r):</span>
+                    <span id="r-val" class="data-value">0.0°</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-gray-600">光程差 (Δ):</span>
+                    <span id="opd-val" class="data-value text-blue-600">0.0 nm</span>
+                </div>
+                <div class="flex justify-between">
+                    <span class="text-gray-600">Δ =</span>
+                    <span id="opd-lambda-val" class="data-value text-blue-600">0.0 λ</span>
+                </div>
+                <div class="mt-2 pt-2 border-t border-gray-100">
+                    <div class="font-semibold text-gray-700 mb-1">半波损失状态:</div>
+                    <div class="flex items-center gap-2 mb-1">
+                        <div id="hw1-indicator" class="w-3 h-3 rounded-full bg-gray-300"></div>
+                        <span class="text-gray-600">上界面 (n₁→n₂)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div id="hw2-indicator" class="w-3 h-3 rounded-full bg-gray-300"></div>
+                        <span class="text-gray-600">下界面 (n₂→n₃)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center Notification (Simulation End/Warning) -->
+        <div id="sim-message" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 bg-gray-900/80 text-white px-6 py-3 rounded-full font-bold text-lg hidden shadow-lg backdrop-blur-sm pointer-events-none transition-opacity duration-300">
+            发生全反射！光线无法进入下层。
+        </div>
+    </div>
+
+    <!-- CONTROL PANEL: Right on Desktop, Bottom on Mobile -->
+    <div id="controls-container" class="w-full md:w-[380px] shrink-0 bg-white flex flex-col h-[55vh] md:h-screen border-t md:border-l border-gray-200 z-10 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.1)] md:shadow-none">
+        
+        <!-- Header & Main Controls -->
+        <div class="p-4 border-b border-gray-100 bg-gray-50 flex-shrink-0">
+            <h1 class="text-lg font-bold text-gray-800 mb-3">薄膜干涉控制面板</h1>
+            <div class="flex gap-2">
+                <button id="main-btn" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-lg shadow transition-colors flex items-center justify-center gap-2 touch-manipulation">
+                    <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path></svg>
+                    <span id="main-btn-text">启动光波</span>
+                </button>
+                <button id="reset-btn" class="bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold py-3 px-4 rounded-lg shadow transition-colors touch-manipulation">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Scrollable Variables Area -->
+        <div class="flex-1 overflow-y-auto p-4 custom-scrollbar space-y-5">
+            
+            <!-- Preset Buttons -->
+            <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">典型场景预设</label>
+                <div class="grid grid-cols-2 gap-2" id="presets-container">
+                    <!-- Presets injected by JS -->
+                </div>
+            </div>
+
+            <hr class="border-gray-100">
+
+            <!-- Dynamic Variable Sliders -->
+            <div id="sliders-container" class="space-y-4">
+                <!-- Sliders injected by JS -->
+            </div>
+
+        </div>
+    </div>
+
+    <!-- CORE SIMULATION LOGIC -->
+    <script>
+        // --- 1. CONFIGURATION & STATE ---
+        let config = {};
+        try {
+            config = JSON.parse(document.getElementById('widget-config').textContent);
+        } catch (e) {
+            console.error("Failed to parse widget config", e);
+        }
+
+        // Initial State Factory
+        const getInitialState = () => ({
+            running: false,
+            time: 0,
+            animationId: null,
+            // Initialize physics vars from config defaults
+            ...Object.fromEntries(config.variables.map(v => [v.name, v.default]))
+        });
+
+        let state = getInitialState();
+        let calculated = {
+            r: 0,           // Refraction angle in film
+            r_out: 0,       // Transmission angle in medium 3
+            opd: 0,         // Optical Path Difference (nm)
+            phaseDiff: 0,   // Total phase difference (radians)
+            intensity: 0,   // Relative intensity [0,1]
+            tir1: false,    // Total Internal Reflection at surface 1
+            tir2: false,    // Total Internal Reflection at surface 2
+            hw1: false,     // Half-wave loss at surface 1
+            hw2: false,     // Half-wave loss at surface 2
+            colorRGB: 'rgb(255,255,255)' // Color of incident light
+        };
+
+        // --- 2. DOM ELEMENTS ---
+        const canvas = document.getElementById('sim-canvas');
+        const ctx = canvas.getContext('2d', { alpha: false }); // Optimize for solid background
+        const mainBtn = document.getElementById('main-btn');
+        const mainBtnText = document.getElementById('main-btn-text');
+        const resetBtn = document.getElementById('reset-btn');
+        const msgOverlay = document.getElementById('sim-message');
+        
+        // Displays
+        const intensityVal = document.getElementById('intensity-val');
+        const rVal = document.getElementById('r-val');
+        const opdVal = document.getElementById('opd-val');
+        const opdLambdaVal = document.getElementById('opd-lambda-val');
+        const hw1Indicator = document.getElementById('hw1-indicator');
+        const hw2Indicator = document.getElementById('hw2-indicator');
+        const colorPatch = document.getElementById('interference-color');
+
+        // --- 3. UI GENERATION ---
+        function generateUI() {
+            // Generate Presets
+            const presetsContainer = document.getElementById('presets-container');
+            config.presets.forEach((preset, index) => {
+                const btn = document.createElement('button');
+                btn.className = 'text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-medium py-2 px-2 rounded border border-indigo-200 transition-colors touch-manipulation text-center truncate';
+                btn.textContent = preset.name;
+                btn.onclick = () => applyPreset(preset.variables);
+                presetsContainer.appendChild(btn);
+            });
+
+            // Generate Sliders
+            const slidersContainer = document.getElementById('sliders-container');
+            config.variables.forEach(v => {
+                const wrapper = document.createElement('div');
+                
+                const header = document.createElement('div');
+                header.className = 'flex justify-between items-center mb-1';
+                
+                const label = document.createElement('label');
+                label.className = 'text-sm font-semibold text-gray-700';
+                label.htmlFor = `${v.name}-slider`;
+                label.textContent = v.label;
+                
+                const valDisplay = document.createElement('span');
+                valDisplay.id = `${v.name}-display`;
+                valDisplay.className = 'text-sm text-indigo-600 font-mono font-bold bg-indigo-50 px-2 py-1 rounded';
+                valDisplay.textContent = `${v.default} ${v.unit}`;
+
+                header.appendChild(label);
+                header.appendChild(valDisplay);
+
+                const slider = document.createElement('input');
+                slider.type = 'range';
+                slider.id = `${v.name}-slider`;
+                slider.dataset.var = v.name;
+                slider.min = v.min;
+                slider.max = v.max;
+                slider.step = v.step;
+                slider.value = v.default;
+
+                slider.addEventListener('input', (e) => {
+                    const val = parseFloat(e.target.value);
+                    state[v.name] = val;
+                    valDisplay.textContent = `${val} ${v.unit}`;
+                    updatePhysics();
+                    if (!state.running) draw(); // Redraw if paused to show static preview
+                });
+
+                wrapper.appendChild(header);
+                wrapper.appendChild(slider);
+                slidersContainer.appendChild(wrapper);
+            });
+        }
+
+        // --- 4. PHYSICS & MATH ---
+        
+        // Convert Wavelength (nm) to RGB string. Approximation for visible spectrum.
+        function wavelengthToRGB(Wavelength) {
+            let R, G, B;
+            if (Wavelength >= 380 && Wavelength < 440) {
+                R = -(Wavelength - 440) / (440 - 380); G = 0.0; B = 1.0;
+            } else if (Wavelength >= 440 && Wavelength < 490) {
+                R = 0.0; G = (Wavelength - 440) / (490 - 440); B = 1.0;
+            } else if (Wavelength >= 490 && Wavelength < 510) {
+                R = 0.0; G = 1.0; B = -(Wavelength - 510) / (510 - 490);
+            } else if (Wavelength >= 510 && Wavelength < 580) {
+                R = (Wavelength - 510) / (580 - 510); G = 1.0; B = 0.0;
+            } else if (Wavelength >= 580 && Wavelength < 645) {
+                R = 1.0; G = -(Wavelength - 645) / (645 - 580); B = 0.0;
+            } else if (Wavelength >= 645 && Wavelength <= 780) {
+                R = 1.0; G = 0.0; B = 0.0;
+            } else {
+                R = 0.0; G = 0.0; B = 0.0;
+            }
+
+            // Let the intensity fall off near the vision limits
+            let factor;
+            if (Wavelength >= 380 && Wavelength < 420) {
+                factor = 0.3 + 0.7 * (Wavelength - 380) / (420 - 380);
+            } else if (Wavelength >= 420 && Wavelength < 701) {
+                factor = 1.0;
+            } else if (Wavelength >= 701 && Wavelength <= 780) {
+                factor = 0.3 + 0.7 * (780 - Wavelength) / (780 - 700);
+            } else {
+                factor = 0.0;
+            }
+
+            const gamma = 0.80;
+            const clamp = (c) => Math.max(0, Math.min(255, Math.round(Math.pow(c * factor, gamma) * 255)));
+            
+            return `rgb(${clamp(R)}, ${clamp(G)}, ${clamp(B)})`;
+        }
+
+        function updatePhysics() {
+            const { d, lambda, n1, n2, n3, theta } = state;
+            
+            // 1. Base light color
+            calculated.colorRGB = wavelengthToRGB(lambda);
+
+            // 2. Refraction Angles (Snell's Law)
+            const theta_rad = theta * Math.PI / 180;
+            const sin_r = (n1 / n2) * Math.sin(theta_rad);
+            
+            calculated.tir1 = false;
+            calculated.tir2 = false;
+
+            if (Math.abs(sin_r) > 1) {
+                calculated.tir1 = true;
+                calculated.r = 0;
+                calculated.intensity = 1.0; // Total reflection
+                calculated.opd = 0;
+                updateDisplays();
+                return;
+            }
+
+            calculated.r = Math.asin(sin_r);
+            const r_deg = calculated.r * 180 / Math.PI;
+
+            const sin_r_out = (n2 / n3) * Math.sin(calculated.r);
+            if (Math.abs(sin_r_out) > 1) {
+                calculated.tir2 = true;
+            } else {
+                calculated.r_out = Math.asin(sin_r_out);
+            }
+
+            // 3. Half-wave loss conditions
+            calculated.hw1 = n1 < n2;
+            calculated.hw2 = n2 < n3;
+
+            // 4. Optical Path Difference (OPD)
+            // OPD = 2 * n2 * d * cos(r) + (phase shift equivalent path)
+            const geometricPathDiff = 2 * n2 * d * Math.cos(calculated.r);
+            
+            // Phase shift accounting
+            let phaseShiftTotal = 0;
+            if (calculated.hw1) phaseShiftTotal += Math.PI;
+            if (calculated.hw2) phaseShiftTotal -= Math.PI; // Subtract because it's relative to ray 1
+
+            // Total Phase Difference: phi = (2PI / lambda) * geo_path_diff + phaseShiftTotal
+            calculated.phaseDiff = (2 * Math.PI / lambda) * geometricPathDiff + phaseShiftTotal;
+            
+            // Effective OPD including phase shifts for display purposes
+            let effectiveOPD = geometricPathDiff;
+            if (calculated.hw1 !== calculated.hw2) {
+                effectiveOPD += lambda / 2;
+            }
+            calculated.opd = effectiveOPD;
+
+            // 5. Resulting Intensity
+            // Assuming equal amplitudes for simplicity to show max contrast: I = 2I0(1 + cos(phi))
+            // Normalized to [0,1]: I_norm = (1 + cos(phi)) / 2 = cos^2(phi/2)
+            if (d === 0) {
+                 // Special case: zero thickness, reflection depends purely on n1 to n3.
+                 // We'll simulate standard interference here, but practically it approaches 0 if n1=n3.
+                 calculated.intensity = Math.pow(Math.cos(phaseShiftTotal/2), 2);
+            } else {
+                 calculated.intensity = Math.pow(Math.cos(calculated.phaseDiff / 2), 2);
+            }
+
+            updateDisplays();
+        }
+
+        function updateDisplays() {
+            rVal.textContent = (calculated.r * 180 / Math.PI).toFixed(1) + '°';
+            
+            if (calculated.tir1) {
+                opdVal.textContent = "全反射";
+                opdLambdaVal.textContent = "-";
+                intensityVal.textContent = "1.00";
+                colorPatch.style.backgroundColor = calculated.colorRGB;
+                msgOverlay.textContent = "发生全反射 (界面1)";
+                msgOverlay.classList.remove('hidden');
+                msgOverlay.style.opacity = '1';
+            } else {
+                opdVal.textContent = calculated.opd.toFixed(1) + " nm";
+                const lambdaRatio = (calculated.opd / state.lambda).toFixed(2);
+                opdLambdaVal.textContent = lambdaRatio + " λ";
+                intensityVal.textContent = calculated.intensity.toFixed(2);
+                
+                // Mix color with black based on intensity
+                const [r,g,b] = calculated.colorRGB.match(/\d+/g).map(Number);
+                const finalR = Math.round(r * calculated.intensity);
+                const finalG = Math.round(g * calculated.intensity);
+                const finalB = Math.round(b * calculated.intensity);
+                colorPatch.style.backgroundColor = `rgb(${finalR}, ${finalG}, ${finalB})`;
+                
+                // Warning logic
+                if(calculated.tir2) {
+                    msgOverlay.textContent = "下界面发生全反射！";
+                    msgOverlay.classList.remove('hidden');
+                    msgOverlay.style.opacity = '1';
+                } else {
+                    msgOverlay.classList.add('hidden');
+                    msgOverlay.style.opacity = '0';
+                }
+            }
+
+            // HW Loss indicators
+            hw1Indicator.className = `w-3 h-3 rounded-full ${calculated.hw1 ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.8)]' : 'bg-gray-300'}`;
+            hw2Indicator.className = `w-3 h-3 rounded-full ${calculated.hw2 ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.8)]' : 'bg-gray-300'}`;
+        }
+
+        // --- 5. CANVAS RENDERING ---
+        
+        function resizeCanvas() {
+            const container = document.getElementById('canvas-container');
+            // Support high DPI
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = container.clientWidth * dpr;
+            canvas.height = container.clientHeight * dpr;
+            ctx.scale(dpr, dpr);
+            if (!state.running) draw();
+        }
+
+        // Helper: Draw a sine wave representing light
+        function drawLightWave(x1, y1, x2, y2, color, amplitude, wavelength_pixels, phaseOffset, alpha = 1.0) {
+            const dx = x2 - x1;
+            const dy = y2 - y1;
+            const dist = Math.hypot(dx, dy);
+            const angle = Math.atan2(dy, dx);
+
+            ctx.save();
+            ctx.translate(x1, y1);
+            ctx.rotate(angle);
+            
+            ctx.beginPath();
+            ctx.strokeStyle = color;
+            ctx.globalAlpha = alpha;
+            ctx.lineWidth = 2;
+            
+            // K vector (spatial frequency)
+            const k = (Math.PI * 2) / wavelength_pixels;
+            // Angular frequency (for animation speed)
+            const omega = 0.1; 
+
+            // Only animate phase if running
+            const timeTerm = state.running ? state.time * omega : 0;
+
+            for (let x = 0; x <= dist; x += 2) {
+                // y = A * sin(kx - wt + phi)
+                const y = amplitude * Math.sin(k * x - timeTerm + phaseOffset);
+                if (x === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            
+            // Draw central ray line faintly
+            ctx.moveTo(0,0);
+            ctx.lineTo(dist, 0);
+            
+            ctx.stroke();
+            ctx.globalAlpha = 1.0;
+            ctx.restore();
+            
+            // Return phase at end of segment for continuity
+            return k * dist + phaseOffset;
+        }
+
+        function draw() {
+            const cw = canvas.width / (window.devicePixelRatio || 1);
+            const ch = canvas.height / (window.devicePixelRatio || 1);
+            
+            // Clear background
+            ctx.fillStyle = '#111827'; // Dark background for better contrast with light rays
+            ctx.fillRect(0, 0, cw, ch);
+
+            const { d, n1, n2, n3, theta, lambda } = state;
+
+            // Geometry calculations mapping to screen
+            // Scale 'd' so max d (1000nm) takes up about 40% of canvas height
+            const maxDScale = ch * 0.4;
+            const d_px = (d / 1000) * maxDScale;
+            
+            const cy = ch / 2;
+            const y1 = cy - d_px / 2;
+            const y2 = cy + d_px / 2;
+
+            // Draw Media Backgrounds
+            // Intensity of blue/gray maps to refractive index
+            const getFill = (n) => `rgba(30, 58, 138, ${Math.min(0.5, (n - 1) * 0.2)})`;
+            
+            // Med 1
+            ctx.fillStyle = getFill(n1);
+            ctx.fillRect(0, 0, cw, y1);
+            // Med 2 (Film)
+            ctx.fillStyle = getFill(n2);
+            ctx.fillRect(0, y1, cw, d_px);
+            // Med 3
+            ctx.fillStyle = getFill(n3);
+            ctx.fillRect(0, y2, cw, ch - y2);
+
+            // Draw Interface lines
+            ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(0, y1); ctx.lineTo(cw, y1);
+            ctx.moveTo(0, y2); ctx.lineTo(cw, y2);
+            ctx.stroke();
+
+            // Draw Text Labels for Media
+            ctx.fillStyle = 'rgba(255,255,255,0.7)';
+            ctx.font = '14px sans-serif';
+            ctx.fillText(`n₁ = ${n1.toFixed(2)}`, 20, y1 - 10);
+            ctx.fillText(`n₂ = ${n2.toFixed(2)}`, 20, cy + 5);
+            ctx.fillText(`n₃ = ${n3.toFixed(2)}`, 20, y2 + 20);
+
+            // Calculate Ray Paths
+            const cx = cw / 2 - 50; // Center intersection point slightly left
+            const theta_rad = theta * Math.PI / 180;
+            
+            // Ray length limiters
+            const rayLen = Math.max(cw, ch);
+            
+            // Incident Ray (comes from top left)
+            const incX = cx - rayLen * Math.sin(theta_rad);
+            const incY = y1 - rayLen * Math.cos(theta_rad);
+
+            // Visual properties for waves
+            const color = calculated.colorRGB;
+            const amplitude = 6;
+            // Map physical wavelength (380-750nm) to visual pixels (20-40px)
+            const visual_lambda = 20 + ((lambda - 380) / (750 - 380)) * 20;
+
+            let currentPhase = 0;
+
+            // 1. Draw Incident Ray
+            currentPhase = drawLightWave(incX, incY, cx, y1, color, amplitude, visual_lambda, currentPhase);
+
+            // Draw Normal Line at interface 1
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath(); ctx.moveTo(cx, y1 - 50); ctx.lineTo(cx, y1 + 50); ctx.stroke();
+            ctx.setLineDash([]);
+
+            if (calculated.tir1) {
+                // Total Internal Reflection at surface 1
+                const ref1X = cx + rayLen * Math.sin(theta_rad);
+                const ref1Y = y1 - rayLen * Math.cos(theta_rad);
+                drawLightWave(cx, y1, ref1X, ref1Y, color, amplitude, visual_lambda, currentPhase, 1.0);
+                
+                // Label TIR
+                ctx.fillStyle = '#ef4444';
+                ctx.fillText("全反射", cx + 20, y1 - 20);
+                return; // Stop drawing further rays
+            }
+
+            // Draw Reflected Ray 1
+            const ref1X = cx + rayLen * Math.sin(theta_rad);
+            const ref1Y = y1 - rayLen * Math.cos(theta_rad);
+            // Apply HW loss phase shift if applicable
+            let phaseRef1 = currentPhase + (calculated.hw1 ? Math.PI : 0);
+            drawLightWave(cx, y1, ref1X, ref1Y, color, amplitude, visual_lambda, phaseRef1, 0.7);
+
+            // Add HW loss indicator text
+            if(calculated.hw1) {
+                ctx.fillStyle = '#fbbf24'; // amber
+                ctx.font = 'bold 16px monospace';
+                ctx.fillText("+π/2", cx + 10, y1 - 10);
+            }
+
+            // 2. Draw Refracted Ray inside film
+            const x2 = cx + d_px * Math.tan(calculated.r);
+            // Effective wavelength inside medium: lambda_n = lambda / n2. Scale visually.
+            const visual_lambda_n2 = visual_lambda / n2;
+            let phaseTrans1 = drawLightWave(cx, y1, x2, y2, color, amplitude, visual_lambda_n2, currentPhase, 0.8);
+
+            // Draw Normal Line at interface 2
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath(); ctx.moveTo(x2, y2 - 50); ctx.lineTo(x2, y2 + 50); ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 3. Draw Reflection at lower boundary (Ray 2 internal)
+            let phaseRef2 = phaseTrans1 + (calculated.hw2 ? Math.PI : 0);
+            
+            if(calculated.hw2 && d > 0) {
+                ctx.fillStyle = '#fbbf24';
+                ctx.font = 'bold 16px monospace';
+                ctx.fillText("+π/2", x2 + 10, y2 - 10);
+            }
+
+            const x3 = x2 + d_px * Math.tan(calculated.r); // Back at interface 1
+            // Draw internal reflected ray
+            let phaseInternalUp = drawLightWave(x2, y2, x3, y1, color, amplitude, visual_lambda_n2, phaseRef2, 0.6);
+
+            // 4. Draw Transmitted Ray 2 (exiting film to top)
+            // It exits parallel to Ray 1, so angle is theta_rad
+            const ex2X = x3 + rayLen * Math.sin(theta_rad);
+            const ex2Y = y1 - rayLen * Math.cos(theta_rad);
+            // Need to account for transmission phase shift? Usually negligible for intensity calculations, focus on path.
+            drawLightWave(x3, y1, ex2X, ex2Y, color, amplitude, visual_lambda, phaseInternalUp, 0.6);
+
+            // Visualize Interference area (highlight region where ray 1 and 2 overlap)
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+            ctx.beginPath();
+            ctx.moveTo(cx, y1);
+            ctx.lineTo(x3, y1);
+            ctx.lineTo(ex2X, ex2Y);
+            ctx.lineTo(ref1X, ref1Y);
+            ctx.fill();
+
+            // 5. Draw Transmitted Ray (into medium 3)
+            if (!calculated.tir2 && d > 0) {
+                const transX = x2 + rayLen * Math.sin(calculated.r_out);
+                const transY = y2 + rayLen * Math.cos(calculated.r_out);
+                const visual_lambda_n3 = visual_lambda / n3;
+                drawLightWave(x2, y2, transX, transY, color, amplitude, visual_lambda_n3, phaseTrans1, 0.5);
+            }
+
+            // Animation Loop integration
+            if (state.running) {
+                state.time += 1;
+                state.animationId = requestAnimationFrame(draw);
+            }
+        }
+
+        // --- 6. CONTROLS LOGIC ---
+
+        function updateAllSliderUI() {
+            config.variables.forEach(v => {
+                const slider = document.getElementById(`${v.name}-slider`);
+                const display = document.getElementById(`${v.name}-display`);
+                if(slider && display) {
+                    slider.value = state[v.name];
+                    display.textContent = `${state[v.name]} ${v.unit}`;
+                }
+            });
+            updatePhysics();
+            if (!state.running) draw();
+        }
+
+        function applyPreset(presetVars) {
+            Object.assign(state, presetVars);
+            updateAllSliderUI();
+            
+            // Brief highlight effect on container
+            const container = document.getElementById('sliders-container');
+            container.style.transition = 'background-color 0.3s';
+            container.style.backgroundColor = 'rgba(79, 70, 229, 0.1)';
+            setTimeout(() => { container.style.backgroundColor = 'transparent'; }, 300);
+        }
+
+        function setMainButtonState(isPlaying) {
+            const iconSvg = mainBtn.querySelector('svg');
+            if (isPlaying) {
+                mainBtnText.textContent = "暂停波形";
+                mainBtn.classList.replace('bg-indigo-600', 'bg-amber-500');
+                mainBtn.classList.replace('hover:bg-indigo-700', 'hover:bg-amber-600');
+                // Pause icon
+                iconSvg.innerHTML = '<path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zM7 8a1 1 0 012 0v4a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v4a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd"></path>';
+            } else {
+                mainBtnText.textContent = "启动波形";
+                mainBtn.classList.replace('bg-amber-500', 'bg-indigo-600');
+                mainBtn.classList.replace('hover:bg-amber-600', 'hover:bg-indigo-700');
+                // Play icon
+                iconSvg.innerHTML = '<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM9.555 7.168A1 1 0 008 8v4a1 1 0 001.555.832l3-2a1 1 0 000-1.664l-3-2z" clip-rule="evenodd"></path>';
+            }
+        }
+
+        function toggleSimulation() {
+            if (state.running) {
+                // Pause
+                state.running = false;
+                cancelAnimationFrame(state.animationId);
+                setMainButtonState(false);
+            } else {
+                // Start
+                state.running = true;
+                setMainButtonState(true);
+                draw(); // Kick off animation loop
+            }
+        }
+
+        function resetSimulation() {
+            const wasRunning = state.running;
+            if (wasRunning) {
+                cancelAnimationFrame(state.animationId);
+            }
+            
+            // Hard reset to defaults
+            state = getInitialState();
+            
+            updateAllSliderUI();
+            setMainButtonState(false);
+            
+            // Visual feedback for reset
+            resetBtn.style.transform = 'rotate(180deg)';
+            setTimeout(() => { resetBtn.style.transform = 'none'; }, 300);
+            
+            // Force redraw static frame
+            draw();
+        }
+
+        // --- 7. INITIALIZATION & EVENT LISTENERS ---
+        
+        function init() {
+            generateUI();
+            updatePhysics();
+            
+            window.addEventListener('resize', resizeCanvas);
+            
+            mainBtn.addEventListener('click', toggleSimulation);
+            resetBtn.addEventListener('click', resetSimulation);
+            resetBtn.style.transition = 'transform 0.3s ease';
+
+            // Keyboard shortcuts
+            document.addEventListener('keydown', (e) => {
+                if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
+                    e.preventDefault();
+                    toggleSimulation();
+                } else if (e.code === 'KeyR') {
+                    resetSimulation();
+                }
+            });
+
+            // Initial render
+            resizeCanvas(); // Will call draw()
+        }
+
+        // Run init
+        init();
+
+        // --- 8. TEACHER API (REQUIRED) ---
+        window.addEventListener('message', function(event) {
+            const { type, target, state: newState, content } = event.data;
+
+            switch (type) {
+                case 'SET_WIDGET_STATE':
+                    if (newState) {
+                        Object.entries(newState).forEach(([key, value]) => {
+                            const slider = document.getElementById(key + '-slider') || document.querySelector('[data-var="' + key + '"]');
+                            if (slider) {
+                                slider.value = value;
+                                slider.dispatchEvent(new Event('input', { bubbles: true }));
+                            }
+                        });
+                    }
+                    break;
+
+                case 'HIGHLIGHT_ELEMENT':
+                    const highlightEl = document.querySelector(target);
+                    if (highlightEl) {
+                        highlightEl.style.outline = '3px solid rgba(139, 92, 246, 0.8)';
+                        highlightEl.style.outlineOffset = '4px';
+                        highlightEl.style.animation = 'pulse-highlight 2s infinite';
+                        setTimeout(() => {
+                            highlightEl.style.outline = '';
+                            highlightEl.style.animation = '';
+                        }, 3000);
+                    }
+                    break;
+
+                case 'ANNOTATE_ELEMENT':
+                    const annotateEl = document.querySelector(target);
+                    if (annotateEl && content) {
+                        const rect = annotateEl.getBoundingClientRect();
+                        const tooltip = document.createElement('div');
+                        tooltip.className = 'teacher-annotation';
+                        tooltip.style.cssText = 'position:fixed; top:' + (rect.top - 40) + 'px; left:' + rect.left + 'px; background:rgba(139,92,246,0.95); color:white; padding:8px 12px; border-radius:8px; font-size:14px; z-index:1000; animation:fadeIn 0.3s; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); font-weight: bold; pointer-events:none;';
+                        tooltip.textContent = content;
+                        
+                        // Add little triangle pointer
+                        const arrow = document.createElement('div');
+                        arrow.style.cssText = 'position:absolute; bottom:-6px; left:20px; width:0; height:0; border-left:6px solid transparent; border-right:6px solid transparent; border-top:6px solid rgba(139,92,246,0.95);';
+                        tooltip.appendChild(arrow);
+
+                        document.body.appendChild(tooltip);
+                        setTimeout(() => tooltip.remove(), 4000);
+                    }
+                    break;
+
+                case 'REVEAL_ELEMENT':
+                    const revealEl = document.querySelector(target);
+                    if (revealEl) {
+                        revealEl.style.display = '';
+                        revealEl.style.opacity = '1';
+                    }
+                    break;
+            }
+        });
+    </script>
+</body>
+</html>
